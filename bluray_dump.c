@@ -47,7 +47,7 @@ int _dump_file(BD_FILE_H *fp_in, uint8_t *buf, size_t buf_size, const char *rel_
         got = file_read(fp_in, buf, buf_size);
 
         /* we'll call write(fp, buf, 0) after EOF. It is used to check for errors. */
-        if (got < 0 || fwrite(buf, 1, buf_size, fp_out) != got) {
+        if (got < 0 || fwrite(buf, 1, got, fp_out) != got) {
             fprintf(stderr, "error caching file %s\n", rel_path);
             fclose(fp_out);
             file_close(fp_in);
@@ -56,7 +56,7 @@ int _dump_file(BD_FILE_H *fp_in, uint8_t *buf, size_t buf_size, const char *rel_
         }
     } while (got > 0);
 
-    fprintf(stdout, "cached %s to %s\n", rel_path, cache_path);
+    fprintf(stdout, "cached %s\n", cache_path);
 
     fclose(fp_out);
     file_close(fp_in);
@@ -66,7 +66,7 @@ int _dump_file(BD_FILE_H *fp_in, uint8_t *buf, size_t buf_size, const char *rel_
 int dump_file(BLURAY *bd, const char *rel_path, const char *cache_path)
 {
     uint8_t buf[6144];
-    BD_FILE_H *fp_in = (BD_FILE_H *) bd_open_path_dec(bd, rel_path);
+    BD_FILE_H *fp_in = bd_open_file_dec(bd, rel_path);
     return _dump_file(fp_in, buf, sizeof(buf), rel_path, cache_path);
 }
 
