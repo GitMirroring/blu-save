@@ -1,0 +1,3 @@
+[submodule "libbluray"]
+	path = libbluray
+	url = https://code.videolan.org/tleydxdy/libbluray.git
