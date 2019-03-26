@@ -1,0 +1,132 @@
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "bluray.h"
+#include "file/file.h"
+
+
+int _dump_file(BD_FILE_H *fp_in, uint8_t *buf, size_t buf_size, const char *rel_path, const char *cache_path)
+{
+    FILE *fp_out;
+    int64_t    got;
+
+    /* check parameters are not empty */
+    if (!fp_in || !cache_path || !cache_path[0]) {
+        return -1;
+    }
+
+    /* output file in local filesystem */
+    fp_out = fopen(cache_path, "wb");
+    if (!fp_out) {
+        fprintf(stderr, "error creating cache file %s\n", cache_path);
+        file_close(fp_in);
+        return -1;
+    }
+
+    do {
+        got = file_read(fp_in, buf, buf_size);
+
+        /* we'll call write(fp, buf, 0) after EOF. It is used to check for errors. */
+        if (got < 0 || fwrite(buf, 1, buf_size, fp_out) != got) {
+            fprintf(stderr, "error caching file %s\n", rel_path);
+            fclose(fp_out);
+            file_close(fp_in);
+            remove(cache_path);
+            return -1;
+        }
+    } while (got > 0);
+
+    fprintf(stdout, "cached %s to %s\n", rel_path, cache_path);
+
+    fclose(fp_out);
+    file_close(fp_in);
+    return 0;
+}
+
+int dump_file(BLURAY *bd, const char *rel_path, const char *cache_path)
+{
+    uint8_t buf[6144];
+    BD_FILE_H *fp_in = (BD_FILE_H *) bd_open_path_dec(bd, rel_path);
+    return _dump_file(fp_in, buf, sizeof(buf), rel_path, cache_path);
+}
+
+int dump_dir(BLURAY *bd, const char *base_dir, const char *out_dir)
+{
+    int ret = 0;
+    char *name;
+    size_t base_size = (base_dir[0] == '\0') ? 0 : strlen(base_dir) + 1 + 256;
+    size_t out_size = strlen(out_dir) + 1 + 256;
+    char *base = (base_size) ? malloc(base_size) : NULL;
+    char *out = malloc(out_size);
+    BD_DIRENT ep;
+    BD_DIR_H *dp = (BD_DIR_H *) bd_open_dir(bd, base_dir);
+
+    if (!dp) {
+        fprintf(stderr, "failed to open %s\n", base_dir);
+        free(out);
+        if(base) free(base);
+        return -1;
+    } else if (!dir_read(dp, &ep)) { // non-empty dir
+        mkdir(out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); //drwxrwxr-x
+        do {
+            name = ep.d_name;
+            snprintf(out, out_size, "%s" DIR_SEP "%s", out_dir, name);
+            if (base) {
+                snprintf(base, base_size, "%s" DIR_SEP "%s", base_dir, name);
+                if (strstr(name, ".")) {
+                    ret |= dump_file(bd, base, out);
+                } else {
+                    ret |= dump_dir(bd, base, out);
+                }
+            } else {
+                if (strstr(name, ".")) {
+                    ret |= dump_file(bd, name, out);
+                } else {
+                    ret |= dump_dir(bd, name, out);
+                }
+            }
+        } while (!dir_read(dp, &ep));
+    }
+    dir_close(dp);
+    free(out);
+    if(base) free(base);
+    return ret;
+}
+
+
+int main(int argc, char *argv[])
+{
+    BLURAY *bd;
+    char *disc_dir = NULL;
+    char *out_dir = NULL;
+    char *key = NULL;
+
+    if (argc == 3) {
+        disc_dir = argv[1];
+        out_dir = argv[2];
+    } else if (argc == 4) {
+        disc_dir = argv[1];
+        out_dir = argv[2];
+        key = argv[3];
+    } else {
+        fprintf(stderr, "Usage:\n   %s <disc_path> <out_dir> [keyfile]\n\n", argv[0]);
+        return -1;
+    }
+
+    /* open disc */
+    bd = bd_open(disc_dir, key);
+    if (!bd) {
+        fprintf(stderr, "Error opening %s\n", argv[1]);
+        return -1;
+    }
+
+    /* dump */
+    dump_dir(bd, "", out_dir);
+    bd_close(bd);
+
+    return 0;
+}
+
