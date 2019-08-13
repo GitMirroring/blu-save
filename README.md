@@ -1,10 +1,3 @@
-# Cloning
-
-Get the submodules as well
-```
-* git clone --recurse-submodules https://git.uwaterloo.ca/y2497li/bluray-dump.git
-```
-
 # Building
 
 Get and build libbluray first
