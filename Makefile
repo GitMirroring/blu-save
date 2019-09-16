@@ -10,7 +10,7 @@ GTKLIB_L = `pkg-config --libs gtk+-3.0`
 bluray-dump : bluray_dump.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} ${LIBBR_H} -o $@ $^ ${LIBBR_L}
 
-bluray-dump-gui : bluray-dump-gui.c ${LIBBR_DIR}/.libs/libbluray.a
+bluray-dump-gui : bluray_dump_gui.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} -rdynamic ${LIBBR_H} ${GTKLIB_H} -o $@ $^ ${LIBBR_L} ${GTKLIB_L}
 
 ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
