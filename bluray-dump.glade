@@ -10,6 +10,9 @@
     <property name="gravity">center</property>
     <signal name="destroy" handler="on_window_destroy" swapped="no"/>
     <child>
+      <placeholder/>
+    </child>
+    <child>
       <object class="GtkBox">
         <property name="visible">True</property>
         <property name="can_focus">False</property>
@@ -81,7 +84,7 @@
               <object class="GtkFileChooserButton" id="input_folderselect">
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
-                <property name="action">create-folder</property>
+                <property name="action">select-folder</property>
                 <property name="create_folders">False</property>
                 <property name="title" translatable="yes">Read from</property>
               </object>
@@ -121,7 +124,7 @@
               <object class="GtkFileChooserButton" id="output_folderselect">
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
-                <property name="action">create-folder</property>
+                <property name="action">select-folder</property>
                 <property name="title" translatable="yes">Dump to</property>
               </object>
               <packing>

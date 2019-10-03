@@ -1,4 +1,5 @@
-bluray-dump
-bluray-dump-gui
-bluray_dump.o
+blu-save
+blu-save-gtk
+blu_save.o
 *.glade~
+out
