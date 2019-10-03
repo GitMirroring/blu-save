@@ -1,5 +1,5 @@
 /*
- * bluray-dump helps you to backup your bluray discs
+ * blu-save helps you to backup your bluray discs. This is the gtk version.
  * Copyright 2019 Yunxiang Li
  *
  * This program is free software: you can redistribute it and/or modify

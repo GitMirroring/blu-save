@@ -7,18 +7,20 @@ LIBBR_L = -lxml2 -lfontconfig -lfreetype -ldl -lpthread
 GTKLIB_H = `pkg-config --cflags gtk+-3.0`
 GTKLIB_L = `pkg-config --libs gtk+-3.0`
 
-bluray-dump : bluray_dump.c ${LIBBR_DIR}/.libs/libbluray.a
+blu-save : blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} ${LIBBR_H} -o $@ $^ ${LIBBR_L}
 
-bluray-dump-gui : bluray_dump_gui.c ${LIBBR_DIR}/.libs/libbluray.a
+blu-save-gtk : blu_save_gtk.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} -rdynamic ${LIBBR_H} ${GTKLIB_H} -o $@ $^ ${LIBBR_L} ${GTKLIB_L}
 
 ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
 	./make-lib.sh
 
-.PHONY : clean gui
-clean :
-	-rm bluray-dump bluray-dump-gui
-	-./make-lib.sh clean
+.PHONY : clean cli gui
 
-gui : bluray-dump-gui
+clean :
+	-./make-lib.sh clean
+	-rm blu-save{,-gtk}
+
+cli : blu-save
+gui : blu-save-gtk

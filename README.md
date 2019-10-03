@@ -5,10 +5,10 @@ Get and build libbluray first
 $ cd libbluray
 $ ./bootstrap # and install dependency it needs
 $ ./configure
-$ make
+$ make # see if it works
 $ cd ..
 ```
-and build the program with just
+after that you can build the program with just
 ```
 $ make
 ```
