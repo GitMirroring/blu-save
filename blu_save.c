@@ -45,8 +45,8 @@ void dump_file(BLURAY *bd, const char *rel_path, const char *cache_path) {
     /* write to output file */
     const size_t buf_size = 6144 * 60;
     uint8_t buf[buf_size];
-    int64_t wrote = 0;
-    int64_t got;
+    size_t wrote = 0;
+    size_t got;
     do {
         got = file_read(fp_in, buf, buf_size);
 
@@ -70,6 +70,7 @@ void dump_file(BLURAY *bd, const char *rel_path, const char *cache_path) {
 
     fclose(fp_out);
     file_close(fp_in);
+    return;
 }
 
 void dump_dir(BLURAY *bd, const char *base_dir, const char *out_dir) {
@@ -77,33 +78,33 @@ void dump_dir(BLURAY *bd, const char *base_dir, const char *out_dir) {
     BD_DIR_H *dp = (BD_DIR_H *)bd_open_dir(bd, base_dir);
 
     if (dp) {
-        if (!dir_read(dp, &ep)) { // non-empty dir
-            char *base = malloc(strlen(base_dir) + !base_dir[0] + 255 + 1);
-            char *out = malloc(strlen(out_dir) + !out_dir[0] + 255 + 1);
+        if (dir_read(dp, &ep) == 0) { // non-empty dir
+            char *base = malloc(strlen(base_dir) + 1 + 255 + 1);
+            char *out = malloc(strlen(out_dir) + 1 + 255 + 1);
 
             mkdir(out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); // drwxrwxr-x
             do {
                 char *name = ep.d_name;
-                if (base_dir[0]) {
+                if (*base_dir) {
                     strcpy(base, base_dir);
                     strcat(base, DIR_SEP);
                     strcat(base, name);
                 } else {
                     strcpy(base, name);
                 }
-                if (out_dir[0]) {
+                if (*out_dir) {
                     strcpy(out, out_dir);
                     strcat(out, DIR_SEP);
                     strcat(out, name);
                 } else {
                     strcpy(out, name);
                 }
-                if (strstr(name, ".")) {
+                if (strchr(name, '.')) {
                     dump_file(bd, base, out);
                 } else {
                     dump_dir(bd, base, out);
                 }
-            } while (!dir_read(dp, &ep));
+            } while (dir_read(dp, &ep) == 0);
             free(out);
             free(base);
         }
@@ -111,6 +112,7 @@ void dump_dir(BLURAY *bd, const char *base_dir, const char *out_dir) {
     } else {
         fprintf(stderr, "failed to open %s\n", base_dir);
     }
+    return;
 }
 
 int main(int argc, char *argv[]) {
@@ -126,8 +128,7 @@ int main(int argc, char *argv[]) {
         out_dir = argv[2];
         key = argv[3];
     } else {
-        fprintf(stderr, "Usage:\n   %s <disc_path> <out_dir> [keyfile]\n",
-                argv[0]);
+        fprintf(stderr, "Usage: %s <disc_path> <out_dir> [keyfile]\n", argv[0]);
         return -1;
     }
 

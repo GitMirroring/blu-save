@@ -1,17 +1,26 @@
-BasedOnStyle:   LLVM
-Standard:       Cpp11
-IndentWidth:    4
-TabWidth:       4
-UseTab:         Never
-
-IncludeBlocks: Regroup
-
+Language: Cpp
+AccessModifierOffset: 2
+AlwaysBreakAfterReturnType: TopLevel
+BinPackArguments: true
+BinPackParameters: true
+BreakBeforeBinaryOperators: All
+BreakBeforeBraces: GNU
+BreakBeforeTernaryOperators: true
+ColumnLimit: 80
+ConstructorInitializerIndentWidth: 2
+ContinuationIndentWidth: 2
+IndentCaseLabels: false
+NamespaceIndentation: None
+PenaltyBreakBeforeFirstCallParameter: 100
+PointerAlignment: Right
+SortIncludes: false
+SpaceAfterCStyleCast: true
+SpaceBeforeParens: Always
+SpacesBeforeTrailingComments: 1
+UseTab: Never
+AlignEscapedNewlines: Right
+AlignTrailingComments: true
 AllowShortFunctionsOnASingleLine: All
-AllowShortIfStatementsOnASingleLine: true
-AllowShortLoopsOnASingleLine: true
-
-Cpp11BracedListStyle: true
-BreakInheritanceList: BeforeComma
-BreakConstructorInitializers: BeforeComma
-BreakBeforeBraces: Attach
-AlwaysBreakTemplateDeclarations: Yes
+AlwaysBreakTemplateDeclarations: MultiLine
+KeepEmptyLinesAtTheStartOfBlocks: false
+Standard: Cpp11
