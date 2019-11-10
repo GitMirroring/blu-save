@@ -32,7 +32,7 @@ typedef struct
 {
   GtkWidget *window;
   const char *fmt;
-  const char *arg;
+  char *arg;
 } error_msg;
 
 gboolean
@@ -45,7 +45,8 @@ _error_popup (gpointer p)
                               GTK_BUTTONS_CLOSE, e->fmt, e->arg);
   gtk_dialog_run (GTK_DIALOG (dialog));
   gtk_widget_destroy (dialog);
-  g_free (p);
+  g_free (e->arg);
+  g_free (e);
   return 0;
 }
 
@@ -54,7 +55,7 @@ _error_popup (gpointer p)
     error_msg *e = g_malloc (sizeof (error_msg));                              \
     e->window = window;                                                        \
     e->fmt = X;                                                                \
-    e->arg = Y;                                                                \
+    e->arg = g_strdup (Y);                                                     \
     gdk_threads_add_idle (_error_popup, (gpointer) e);                         \
   }
 
@@ -62,7 +63,7 @@ int
 dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
            const char *cache_path)
 {
-  /* open input file */
+  // open input file
   BD_FILE_H *fp_in = bd_open_file_dec (bd, rel_path);
   if (!fp_in)
     {
@@ -70,7 +71,7 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
       return -1;
     }
 
-  /* open output file */
+  // open output file
   FILE *fp_out = fopen (cache_path, "wb");
   if (!fp_out)
     {
@@ -79,18 +80,15 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
       return -1;
     }
 
-  /* write to output file */
+  // write to output file
   const size_t buf_size = 6144 * 60;
   uint8_t buf[buf_size];
-  size_t wrote = 0;
   size_t got;
   do
     {
       got = file_read (fp_in, buf, buf_size);
 
-      /* we'll call write(fp, buf, 0) after EOF. It is used to check for
-       * errors.
-       */
+      // we'll call write(fp, buf, 0) after EOF. It is used to check for errors.
       if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
         {
           error_popup ("failed to cache file %s\n", rel_path);
@@ -99,7 +97,6 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
           remove (cache_path);
           return -1;
         }
-      wrote += got;
     }
   while (got > 0);
 
@@ -195,7 +192,7 @@ dump_bd (gpointer p)
   dump_data *data = p;
   GtkWidget *window = data->window;
 
-  /* open disc */
+  // open disc
   BLURAY *bd = bd_open (data->disc_dir, data->key_file);
   if (!bd)
     {
@@ -203,37 +200,39 @@ dump_bd (gpointer p)
     }
   else
     {
-      /* dump */
+      // dump
       dump_dir (window, bd, "", data->out_dir);
 
-      /* close disc */
+      // close disc
       bd_close (bd);
     }
 
   g_free (data->disc_dir);
   g_free (data->out_dir);
   g_free (data->key_file);
-  g_free (p);
+  g_free (data);
   return NULL;
 }
 
 void
-button_clicked (GtkButton *button, GtkWidget *grid)
+button_clicked (GtkWidget *button)
 {
   dump_data *data = g_malloc (sizeof (dump_data));
 
-  data->window = gtk_widget_get_toplevel (grid);
+  data->window = gtk_widget_get_toplevel (button);
+  GtkWidget *grid = gtk_widget_get_ancestor (button, GTK_TYPE_GRID);
+
   data->disc_dir = (char *) gtk_file_chooser_get_filename (
     (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 0));
   if (!data->disc_dir)
     {
       data->disc_dir = (char *) gtk_file_chooser_get_filename (
         (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 1));
-    }
-  if (!data->disc_dir)
-    {
-      g_free (data);
-      return;
+      if (!data->disc_dir)
+        {
+          g_free (data);
+          return;
+        }
     }
   data->out_dir = (char *) gtk_file_chooser_get_filename (
     (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 2));
@@ -243,35 +242,32 @@ button_clicked (GtkButton *button, GtkWidget *grid)
   g_thread_unref (g_thread_new (NULL, dump_bd, data));
 }
 
-// called when window is closed
-// void
-// on_window_destroy ()
-//{
-//  gtk_main_quit ();
-//}
-
-static void
-activate (GtkApplication *app, gpointer user_data)
+int
+main ()
 {
-  GtkWidget *window;
-  GtkWidget *grid;
-  GtkWidget *label = NULL;
-  GtkWidget *chooser;
-  GtkWidget *button;
+  const guint spacing = 8;
+  const guint width = 512;
+  const guint height = 0;
+  const gchar *app_name = "blu-save";
 
-  window = gtk_application_window_new (app);
-  gtk_window_set_title (GTK_WINDOW (window), "blu-save");
-  gtk_window_set_default_size (GTK_WINDOW (window), 400, 600);
-  gtk_container_set_border_width (GTK_CONTAINER (window), 5);
+  gtk_init (0, NULL);
 
-  grid = gtk_grid_new ();
-  gtk_grid_set_row_spacing (GTK_GRID (grid), 5);
-  gtk_grid_set_column_spacing (GTK_GRID (grid), 5);
+  GtkWidget *window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title (GTK_WINDOW (window), app_name);
+  gtk_window_set_default_size (GTK_WINDOW (window), width, height);
+  gtk_container_set_border_width (GTK_CONTAINER (window), spacing);
+
+  GtkWidget *grid = gtk_grid_new ();
+  gtk_grid_set_row_spacing (GTK_GRID (grid), spacing);
+  gtk_grid_set_column_spacing (GTK_GRID (grid), spacing);
   gtk_grid_set_row_homogeneous (GTK_GRID (grid), TRUE);
 
-  static const char *labels[] = {"Read from:", "or:", "Save to:", "Key file:"};
+  GtkWidget *label = NULL;
+  GtkWidget *chooser;
+  static const char *labels[]
+    = {"Read file:", "or folder:", "Save to:", "Key file:"};
   static const char *dialogs[]
-    = {"Disc file", "Disc folder", "Output folder", "KEYDB.cfg location"};
+    = {"Disc file", "Disc folder", "Output folder", "KEYDB.cfg (optional)"};
   static const guint actions[]
     = {GTK_FILE_CHOOSER_ACTION_OPEN, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
        GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, GTK_FILE_CHOOSER_ACTION_OPEN};
@@ -291,26 +287,17 @@ activate (GtkApplication *app, gpointer user_data)
                                1, 1);
     }
 
-  button = gtk_button_new_with_label ("Go");
-  g_signal_connect (GTK_BUTTON (button), "clicked", G_CALLBACK (button_clicked),
-                    G_OBJECT (grid));
+  GtkWidget *button = gtk_button_new_with_label ("Go");
   gtk_grid_attach_next_to (GTK_GRID (grid), button, chooser, GTK_POS_BOTTOM, 1,
                            1);
 
+  g_signal_connect (GTK_BUTTON (button), "clicked", G_CALLBACK (button_clicked),
+                    NULL);
+  g_signal_connect (window, "destroy", G_CALLBACK (gtk_main_quit), NULL);
+
   gtk_container_add (GTK_CONTAINER (window), GTK_WIDGET (grid));
   gtk_widget_show_all (window);
-}
+  gtk_main ();
 
-int
-main (int argc, char **argv)
-{
-  GtkApplication *app;
-  int status;
-
-  app = gtk_application_new ("win.tlebear.blu-save", G_APPLICATION_FLAGS_NONE);
-  g_signal_connect (app, "activate", G_CALLBACK (activate), NULL);
-  status = g_application_run (G_APPLICATION (app), argc, argv);
-  g_object_unref (app);
-
-  return status;
+  return 0;
 }
