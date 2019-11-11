@@ -28,6 +28,8 @@
 
 #define DEFAULT_OUTDIR "out"
 
+static gboolean running = FALSE;
+
 typedef struct
 {
   GtkWidget *window;
@@ -98,7 +100,7 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
           return -1;
         }
     }
-  while (got > 0);
+  while (running && got > 0);
 
   fclose (fp_out);
   file_close (fp_in);
@@ -145,7 +147,7 @@ dump_dir (GtkWidget *window, BLURAY *bd, const char *base_dir,
                 }
               if (strchr (name, '.'))
                 {
-                  if (dump_file (window, bd, base, out))
+                  if (strlen (name) > 2 && dump_file (window, bd, base, out))
                     {
                       free (out);
                       free (base);
@@ -164,7 +166,7 @@ dump_dir (GtkWidget *window, BLURAY *bd, const char *base_dir,
                     }
                 }
             }
-          while (dir_read (dp, &ep) == 0);
+          while (running && dir_read (dp, &ep) == 0);
           free (out);
           free (base);
         }
@@ -211,35 +213,89 @@ dump_bd (gpointer p)
   g_free (data->out_dir);
   g_free (data->key_file);
   g_free (data);
+  running = FALSE;
   return NULL;
 }
 
+typedef struct
+{
+  GThread *worker;
+  gulong handler_id;
+  GtkWidget *window;
+  GtkWidget *disc_file_w, *disc_dir_w, *out_dir_w, *key_file_w;
+  GtkWidget *spinner, *button;
+} main_data;
+
+gboolean
+reenable_button (gpointer p)
+{
+  if (!running)
+    {
+      main_data *s = p;
+      g_thread_join (s->worker);
+      s->worker = NULL;
+      gtk_widget_hide (s->spinner);
+      gtk_spinner_stop (GTK_SPINNER (s->spinner));
+      g_signal_handler_unblock (GTK_BUTTON (s->button), s->handler_id);
+    }
+  return running;
+}
+
 void
-button_clicked (GtkWidget *button)
+button_clicked (GtkWidget *button, main_data *s)
 {
   dump_data *data = g_malloc (sizeof (dump_data));
 
-  data->window = gtk_widget_get_toplevel (button);
-  GtkWidget *grid = gtk_widget_get_ancestor (button, GTK_TYPE_GRID);
+  data->window = s->window;
 
   data->disc_dir = (char *) gtk_file_chooser_get_filename (
-    (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 0));
+    (GtkFileChooser *) s->disc_file_w);
   if (!data->disc_dir)
     {
       data->disc_dir = (char *) gtk_file_chooser_get_filename (
-        (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 1));
+        (GtkFileChooser *) s->disc_dir_w);
       if (!data->disc_dir)
         {
           g_free (data);
           return;
         }
     }
-  data->out_dir = (char *) gtk_file_chooser_get_filename (
-    (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 2));
-  data->key_file = (char *) gtk_file_chooser_get_filename (
-    (GtkFileChooser *) gtk_grid_get_child_at (GTK_GRID (grid), 1, 3));
+  data->out_dir
+    = (char *) gtk_file_chooser_get_filename ((GtkFileChooser *) s->out_dir_w);
+  data->key_file
+    = (char *) gtk_file_chooser_get_filename ((GtkFileChooser *) s->key_file_w);
 
-  g_thread_unref (g_thread_new (NULL, dump_bd, data));
+  running = TRUE;
+  gtk_spinner_start (GTK_SPINNER (s->spinner));
+  gtk_widget_show (s->spinner);
+  g_signal_handler_block (GTK_BUTTON (button), s->handler_id);
+  s->worker = g_thread_new (NULL, dump_bd, data);
+  gdk_threads_add_timeout_seconds (1, reenable_button, s);
+}
+
+void
+on_window_destory (GThread **worker)
+{
+  running = FALSE;
+  if (*worker)
+    g_thread_join (*worker);
+  gtk_main_quit ();
+}
+
+GtkWidget *
+add_chooser (const char *name, const char *title, guint action, GtkWidget *grid,
+             GtkWidget *prev)
+{
+  GtkWidget *label = gtk_label_new (name);
+  gtk_widget_set_halign (label, GTK_ALIGN_END);
+
+  GtkWidget *chooser = gtk_file_chooser_button_new (title, action);
+  gtk_widget_set_hexpand (chooser, TRUE);
+
+  gtk_grid_attach_next_to (GTK_GRID (grid), chooser, prev, GTK_POS_BOTTOM, 1,
+                           1);
+  gtk_grid_attach_next_to (GTK_GRID (grid), label, chooser, GTK_POS_LEFT, 1, 1);
+  return chooser;
 }
 
 int
@@ -249,54 +305,47 @@ main ()
   const guint width = 512;
   const guint height = 0;
   const gchar *app_name = "blu-save";
+  main_data s = {NULL, 0};
 
   gtk_init (0, NULL);
 
-  GtkWidget *window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title (GTK_WINDOW (window), app_name);
-  gtk_window_set_default_size (GTK_WINDOW (window), width, height);
-  gtk_container_set_border_width (GTK_CONTAINER (window), spacing);
+  s.window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title (GTK_WINDOW (s.window), app_name);
+  gtk_window_set_default_size (GTK_WINDOW (s.window), width, height);
+  gtk_container_set_border_width (GTK_CONTAINER (s.window), spacing);
 
   GtkWidget *grid = gtk_grid_new ();
   gtk_grid_set_row_spacing (GTK_GRID (grid), spacing);
   gtk_grid_set_column_spacing (GTK_GRID (grid), spacing);
   gtk_grid_set_row_homogeneous (GTK_GRID (grid), TRUE);
+  gtk_container_add (GTK_CONTAINER (s.window), GTK_WIDGET (grid));
 
-  GtkWidget *label = NULL;
-  GtkWidget *chooser;
-  static const char *labels[]
-    = {"Read file:", "or folder:", "Save to:", "Key file:"};
-  static const char *dialogs[]
-    = {"Disc file", "Disc folder", "Output folder", "KEYDB.cfg (optional)"};
-  static const guint actions[]
-    = {GTK_FILE_CHOOSER_ACTION_OPEN, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, GTK_FILE_CHOOSER_ACTION_OPEN};
+  s.disc_file_w = add_chooser ("Read file:", "Disc file",
+                               GTK_FILE_CHOOSER_ACTION_OPEN, grid, NULL);
+  s.disc_dir_w
+    = add_chooser ("or folder:", "Disc folder",
+                   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid, s.disc_file_w);
+  s.out_dir_w
+    = add_chooser ("Save to:", "Output folder",
+                   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid, s.disc_dir_w);
+  s.key_file_w = add_chooser ("Key file:", "KEYDB.cfg (optional)",
+                              GTK_FILE_CHOOSER_ACTION_OPEN, grid, s.out_dir_w);
 
-  for (int i = 0; i < sizeof (labels) / sizeof (labels[0]); ++i)
-    {
-      GtkWidget *prev = label;
-      label = gtk_label_new (labels[i]);
-      gtk_widget_set_halign (label, GTK_ALIGN_END);
+  s.button = gtk_button_new_with_label ("Go");
+  s.spinner = gtk_spinner_new ();
+  gtk_grid_attach_next_to (GTK_GRID (grid), s.button, s.key_file_w,
+                           GTK_POS_BOTTOM, 1, 1);
+  gtk_grid_attach_next_to (GTK_GRID (grid), s.spinner, s.button, GTK_POS_LEFT,
+                           1, 1);
 
-      chooser = gtk_file_chooser_button_new (dialogs[i], actions[i]);
-      gtk_widget_set_hexpand (chooser, TRUE);
+  s.handler_id = g_signal_connect (GTK_BUTTON (s.button), "clicked",
+                                   G_CALLBACK (button_clicked), &s);
+  g_signal_connect (s.window, "destroy", G_CALLBACK (on_window_destory),
+                    &(s.worker));
 
-      gtk_grid_attach_next_to (GTK_GRID (grid), label, prev, GTK_POS_BOTTOM, 1,
-                               1);
-      gtk_grid_attach_next_to (GTK_GRID (grid), chooser, label, GTK_POS_RIGHT,
-                               1, 1);
-    }
+  gtk_widget_show_all (s.window);
+  gtk_widget_hide (s.spinner);
 
-  GtkWidget *button = gtk_button_new_with_label ("Go");
-  gtk_grid_attach_next_to (GTK_GRID (grid), button, chooser, GTK_POS_BOTTOM, 1,
-                           1);
-
-  g_signal_connect (GTK_BUTTON (button), "clicked", G_CALLBACK (button_clicked),
-                    NULL);
-  g_signal_connect (window, "destroy", G_CALLBACK (gtk_main_quit), NULL);
-
-  gtk_container_add (GTK_CONTAINER (window), GTK_WIDGET (grid));
-  gtk_widget_show_all (window);
   gtk_main ();
 
   return 0;
