@@ -71,6 +71,7 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
 {
   BD_FILE_H *fp_in;
   FILE *fp_out;
+  uint8_t buf[BUFF_SIZE];
 
   // open input file
   if (!(fp_in = bd_open_file_dec (bd, rel_path)))
@@ -88,12 +89,10 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
     }
 
   // write to output file
-  const size_t buf_size = 6144 * 60;
-  uint8_t buf[buf_size];
   size_t got;
   do
     {
-      got = file_read (fp_in, buf, buf_size);
+      got = file_read (fp_in, buf, sizeof (buf));
 
       // we'll call write(fp, buf, 0) after EOF. It is used to check for errors.
       if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
@@ -124,7 +123,7 @@ dump_dir (GtkWidget *window, BLURAY *bd, const char *base_dir,
 {
   BD_DIRENT ep;
   BD_DIR_H *dp;
-  int ret;
+  int ret = 0;
 
   if (!(dp = (BD_DIR_H *) bd_open_dir (bd, base_dir)))
     {
@@ -210,29 +209,42 @@ dump_bd (gpointer p)
 typedef struct
 {
   GThread *worker;
-  gulong handler_id;
+  gulong go_handler_id;
+  gulong stop_handler_id;
   GtkWidget *window;
   GtkWidget *disc_file_w, *disc_dir_w, *out_dir_w, *key_file_w;
   GtkWidget *spinner, *button;
 } main_data;
 
 gboolean
-reenable_button (gpointer p)
+check_finish (gpointer p)
 {
   if (!running)
     {
       main_data *s = p;
-      g_thread_join (s->worker);
-      s->worker = NULL;
-      gtk_widget_hide (s->spinner);
-      gtk_spinner_stop (GTK_SPINNER (s->spinner));
-      g_signal_handler_unblock (GTK_BUTTON (s->button), s->handler_id);
+      if (s->worker)
+        {
+          g_thread_join (s->worker);
+          s->worker = NULL;
+          gtk_widget_hide (s->spinner);
+          gtk_spinner_stop (GTK_SPINNER (s->spinner));
+          g_signal_handler_block (GTK_BUTTON (s->button), s->stop_handler_id);
+          g_signal_handler_unblock (GTK_BUTTON (s->button), s->go_handler_id);
+          gtk_button_set_label (GTK_BUTTON (s->button), "Go");
+        }
     }
   return running;
 }
 
 void
-button_clicked (GtkWidget *button, main_data *s)
+stop_clicked (GtkWidget *button, main_data *s)
+{
+  running = FALSE;
+  check_finish (s);
+}
+
+void
+go_clicked (GtkWidget *button, main_data *s)
 {
   dump_data *data = g_malloc (sizeof (dump_data));
 
@@ -256,11 +268,13 @@ button_clicked (GtkWidget *button, main_data *s)
 
   gtk_spinner_start (GTK_SPINNER (s->spinner));
   gtk_widget_show (s->spinner);
-  g_signal_handler_block (GTK_BUTTON (button), s->handler_id);
+  g_signal_handler_block (GTK_BUTTON (button), s->go_handler_id);
 
   running = TRUE;
   s->worker = g_thread_new (NULL, dump_bd, data);
-  gdk_threads_add_timeout_seconds (1, reenable_button, s);
+  g_signal_handler_unblock (GTK_BUTTON (button), s->stop_handler_id);
+  gtk_button_set_label (GTK_BUTTON (button), "Stop");
+  gdk_threads_add_timeout_seconds (1, check_finish, s);
 }
 
 void
@@ -341,8 +355,11 @@ main ()
   gtk_grid_attach_next_to (GTK_GRID (grid), s.spinner, s.button, GTK_POS_LEFT,
                            1, 1);
 
-  s.handler_id = g_signal_connect (GTK_BUTTON (s.button), "clicked",
-                                   G_CALLBACK (button_clicked), &s);
+  s.go_handler_id = g_signal_connect (GTK_BUTTON (s.button), "clicked",
+                                      G_CALLBACK (go_clicked), &s);
+  s.stop_handler_id = g_signal_connect (GTK_BUTTON (s.button), "clicked",
+                                        G_CALLBACK (stop_clicked), &s);
+  g_signal_handler_block (GTK_BUTTON (s.button), s.stop_handler_id);
   g_signal_connect (s.window, "destroy", G_CALLBACK (on_window_destory),
                     &(s.worker));
 
