@@ -37,7 +37,7 @@ ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
 .PHONY : clean cli gui
 
 clean :
-	#-./make-lib.sh clean
+	-./make-lib.sh clean
 	-rm blu-save*
 
 cli : blu-save

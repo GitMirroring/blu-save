@@ -1,5 +1,4 @@
 blu-save
 blu-save-gtk
-blu_save.o
-*.glade~
 out
+*.tar.gz*
