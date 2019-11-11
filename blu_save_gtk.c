@@ -27,6 +27,9 @@
 #include <sys/stat.h>
 
 #define DEFAULT_OUTDIR "out"
+#define BD_NAME_MAX 255
+#define BLOCK_SIZE 6144
+#define BUFF_SIZE BLOCK_SIZE * 60
 
 static gboolean running = FALSE;
 
@@ -41,10 +44,11 @@ gboolean
 _error_popup (gpointer p)
 {
   error_msg *e = p;
-  GtkWidget *dialog
-    = gtk_message_dialog_new (GTK_WINDOW (e->window),
-                              GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_ERROR,
-                              GTK_BUTTONS_CLOSE, e->fmt, e->arg);
+  GtkWidget *dialog = gtk_message_dialog_new (GTK_WINDOW (e->window),
+                                              GTK_DIALOG_DESTROY_WITH_PARENT,
+                                              GTK_MESSAGE_ERROR,
+                                              GTK_BUTTONS_CLOSE, e->fmt,
+                                              e->arg);
   gtk_dialog_run (GTK_DIALOG (dialog));
   gtk_widget_destroy (dialog);
   g_free (e->arg);
@@ -65,17 +69,18 @@ int
 dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
            const char *cache_path)
 {
+  BD_FILE_H *fp_in;
+  FILE *fp_out;
+
   // open input file
-  BD_FILE_H *fp_in = bd_open_file_dec (bd, rel_path);
-  if (!fp_in)
+  if (!(fp_in = bd_open_file_dec (bd, rel_path)))
     {
       error_popup ("failed to open %s\n", rel_path);
       return -1;
     }
 
   // open output file
-  FILE *fp_out = fopen (cache_path, "wb");
-  if (!fp_out)
+  if (!(fp_out = fopen (cache_path, "wb")))
     {
       error_popup ("failed to create cache file %s\n", cache_path);
       file_close (fp_in);
@@ -93,18 +98,24 @@ dump_file (GtkWidget *window, BLURAY *bd, const char *rel_path,
       // we'll call write(fp, buf, 0) after EOF. It is used to check for errors.
       if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
         {
-          error_popup ("failed to cache file %s\n", rel_path);
-          fclose (fp_out);
-          file_close (fp_in);
           remove (cache_path);
+          file_close (fp_in);
+          fclose (fp_out);
+          error_popup ("failed to cache file %s\n", rel_path);
           return -1;
         }
     }
   while (running && got > 0);
 
-  fclose (fp_out);
   file_close (fp_in);
+  fclose (fp_out);
   return 0;
+}
+
+static size_t
+new_path_size (const char *path)
+{
+  return strlen (path) + strlen (DIR_SEP) + BD_NAME_MAX + 1;
 }
 
 int
@@ -112,72 +123,51 @@ dump_dir (GtkWidget *window, BLURAY *bd, const char *base_dir,
           const char *out_dir)
 {
   BD_DIRENT ep;
-  BD_DIR_H *dp = (BD_DIR_H *) bd_open_dir (bd, base_dir);
+  BD_DIR_H *dp;
+  int ret;
 
-  if (dp)
-    {
-      if (dir_read (dp, &ep) == 0)
-        { // non-empty dir
-          char *base = malloc (strlen (base_dir) + 1 + 255 + 1);
-          char *out = malloc (strlen (out_dir) + 1 + 255 + 1);
-
-          mkdir (out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); // drwxrwxr-x
-          do
-            {
-              char *name = ep.d_name;
-              if (*base_dir)
-                {
-                  strcpy (base, base_dir);
-                  strcat (base, DIR_SEP);
-                  strcat (base, name);
-                }
-              else
-                {
-                  strcpy (base, name);
-                }
-              if (*out_dir)
-                {
-                  strcpy (out, out_dir);
-                  strcat (out, DIR_SEP);
-                  strcat (out, name);
-                }
-              else
-                {
-                  strcpy (out, name);
-                }
-              if (strchr (name, '.'))
-                {
-                  if (strlen (name) > 2 && dump_file (window, bd, base, out))
-                    {
-                      free (out);
-                      free (base);
-                      dir_close (dp);
-                      return -1;
-                    }
-                }
-              else
-                {
-                  if (dump_dir (window, bd, base, out))
-                    {
-                      free (out);
-                      free (base);
-                      dir_close (dp);
-                      return -1;
-                    }
-                }
-            }
-          while (running && dir_read (dp, &ep) == 0);
-          free (out);
-          free (base);
-        }
-      dir_close (dp);
-    }
-  else
+  if (!(dp = (BD_DIR_H *) bd_open_dir (bd, base_dir)))
     {
       error_popup ("failed to open %s\n", base_dir);
       return -1;
     }
-  return 0;
+
+  if (dir_read (dp, &ep) == 0)
+    { // non-empty dir
+      char *base = malloc (new_path_size (base_dir));
+      char *out = malloc (new_path_size (out_dir));
+
+      mkdir (out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); // drwxrwxr-x
+      do
+        {
+          ret = 0;
+          char *name = ep.d_name;
+          if (*base_dir)
+            strcat (strcat (strcpy (base, base_dir), DIR_SEP), name);
+          else
+            strcpy (base, name);
+
+          if (*out_dir)
+            strcat (strcat (strcpy (out, out_dir), DIR_SEP), name);
+          else
+            strcpy (out, name);
+
+          if (strchr (name, '.'))
+            {
+              if (strlen (name) > 2)
+                ret = dump_file (window, bd, base, out);
+            }
+          else
+            {
+              ret = dump_dir (window, bd, base, out);
+            }
+        }
+      while (!ret && running && dir_read (dp, &ep) == 0);
+      free (out);
+      free (base);
+    }
+  dir_close (dp);
+  return ret;
 }
 
 typedef struct
@@ -191,12 +181,12 @@ typedef struct
 gpointer
 dump_bd (gpointer p)
 {
+  BLURAY *bd;
   dump_data *data = p;
   GtkWidget *window = data->window;
 
   // open disc
-  BLURAY *bd = bd_open (data->disc_dir, data->key_file);
-  if (!bd)
+  if (!(bd = bd_open (data->disc_dir, data->key_file)))
     {
       error_popup ("failed to open %s\n", data->disc_dir);
     }
@@ -247,7 +237,6 @@ button_clicked (GtkWidget *button, main_data *s)
   dump_data *data = g_malloc (sizeof (dump_data));
 
   data->window = s->window;
-
   data->disc_dir = (char *) gtk_file_chooser_get_filename (
     (GtkFileChooser *) s->disc_file_w);
   if (!data->disc_dir)
@@ -260,15 +249,16 @@ button_clicked (GtkWidget *button, main_data *s)
           return;
         }
     }
-  data->out_dir
-    = (char *) gtk_file_chooser_get_filename ((GtkFileChooser *) s->out_dir_w);
-  data->key_file
-    = (char *) gtk_file_chooser_get_filename ((GtkFileChooser *) s->key_file_w);
+  data->out_dir = (char *) gtk_file_chooser_get_filename (
+    (GtkFileChooser *) s->out_dir_w);
+  data->key_file = (char *) gtk_file_chooser_get_filename (
+    (GtkFileChooser *) s->key_file_w);
 
-  running = TRUE;
   gtk_spinner_start (GTK_SPINNER (s->spinner));
   gtk_widget_show (s->spinner);
   g_signal_handler_block (GTK_BUTTON (button), s->handler_id);
+
+  running = TRUE;
   s->worker = g_thread_new (NULL, dump_bd, data);
   gdk_threads_add_timeout_seconds (1, reenable_button, s);
 }
@@ -280,6 +270,27 @@ on_window_destory (GThread **worker)
   if (*worker)
     g_thread_join (*worker);
   gtk_main_quit ();
+}
+
+GtkWidget *
+add_window (const char *name, guint width, guint height, guint border)
+{
+  GtkWidget *window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title (GTK_WINDOW (window), name);
+  gtk_window_set_default_size (GTK_WINDOW (window), width, height);
+  gtk_container_set_border_width (GTK_CONTAINER (window), border);
+  return window;
+}
+
+GtkWidget *
+add_grid (GtkWidget *window, guint spacing)
+{
+  GtkWidget *grid = gtk_grid_new ();
+  gtk_grid_set_row_spacing (GTK_GRID (grid), spacing);
+  gtk_grid_set_column_spacing (GTK_GRID (grid), spacing);
+  gtk_grid_set_row_homogeneous (GTK_GRID (grid), TRUE);
+  gtk_container_add (GTK_CONTAINER (window), GTK_WIDGET (grid));
+  return grid;
 }
 
 GtkWidget *
@@ -301,33 +312,25 @@ add_chooser (const char *name, const char *title, guint action, GtkWidget *grid,
 int
 main ()
 {
-  const guint spacing = 8;
+  const gchar *app_name = "blu-save";
   const guint width = 512;
   const guint height = 0;
-  const gchar *app_name = "blu-save";
+  const guint spacing = 8;
   main_data s = {NULL, 0};
 
   gtk_init (0, NULL);
 
-  s.window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title (GTK_WINDOW (s.window), app_name);
-  gtk_window_set_default_size (GTK_WINDOW (s.window), width, height);
-  gtk_container_set_border_width (GTK_CONTAINER (s.window), spacing);
-
-  GtkWidget *grid = gtk_grid_new ();
-  gtk_grid_set_row_spacing (GTK_GRID (grid), spacing);
-  gtk_grid_set_column_spacing (GTK_GRID (grid), spacing);
-  gtk_grid_set_row_homogeneous (GTK_GRID (grid), TRUE);
-  gtk_container_add (GTK_CONTAINER (s.window), GTK_WIDGET (grid));
+  s.window = add_window (app_name, width, height, spacing);
+  GtkWidget *grid = add_grid (s.window, spacing);
 
   s.disc_file_w = add_chooser ("Read file:", "Disc file",
                                GTK_FILE_CHOOSER_ACTION_OPEN, grid, NULL);
-  s.disc_dir_w
-    = add_chooser ("or folder:", "Disc folder",
-                   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid, s.disc_file_w);
-  s.out_dir_w
-    = add_chooser ("Save to:", "Output folder",
-                   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid, s.disc_dir_w);
+  s.disc_dir_w = add_chooser ("or folder:", "Disc folder",
+                              GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid,
+                              s.disc_file_w);
+  s.out_dir_w = add_chooser ("Save to:", "Output folder",
+                             GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, grid,
+                             s.disc_dir_w);
   s.key_file_w = add_chooser ("Key file:", "KEYDB.cfg (optional)",
                               GTK_FILE_CHOOSER_ACTION_OPEN, grid, s.out_dir_w);
 

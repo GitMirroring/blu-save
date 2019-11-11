@@ -24,3 +24,6 @@ AllowShortFunctionsOnASingleLine: All
 AlwaysBreakTemplateDeclarations: MultiLine
 KeepEmptyLinesAtTheStartOfBlocks: false
 Standard: Cpp11
+
+PenaltyBreakAssignment: 1000
+ReflowComments: true

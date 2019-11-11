@@ -24,126 +24,150 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#define BD_NAME_MAX 255
+#define BLOCK_SIZE 6144
+#define BUFF_SIZE BLOCK_SIZE * 60
+
 int64_t total = 0;
 
-void dump_file(BLURAY *bd, const char *rel_path, const char *cache_path) {
-    /* open input file */
-    BD_FILE_H *fp_in = bd_open_file_dec(bd, rel_path);
-    if (!fp_in) {
-        fprintf(stderr, "failed to open %s\n", rel_path);
-        return;
+void
+dump_file (BLURAY *bd, const char *rel_path, const char *cache_path)
+{
+  BD_FILE_H *fp_in;
+  FILE *fp_out;
+  uint8_t buf[BUFF_SIZE];
+
+  // open input file
+  if (!(fp_in = bd_open_file_dec (bd, rel_path)))
+    {
+      fprintf (stderr, "failed to open %s\n", rel_path);
+      return;
     }
 
-    /* open output file */
-    FILE *fp_out = fopen(cache_path, "wb");
-    if (!fp_out) {
-        fprintf(stderr, "failed to create cache file %s\n", cache_path);
-        file_close(fp_in);
-        return;
+  // open output file
+  if (!(fp_out = fopen (cache_path, "wb")))
+    {
+      file_close (fp_in);
+      fprintf (stderr, "failed to create cache file %s\n", cache_path);
+      return;
     }
 
-    /* write to output file */
-    const size_t buf_size = 6144 * 60;
-    uint8_t buf[buf_size];
-    size_t wrote = 0;
-    size_t got;
-    do {
-        got = file_read(fp_in, buf, buf_size);
+  // write to output file
+  size_t wrote = 0;
+  size_t got;
+  do
+    {
+      got = file_read (fp_in, buf, sizeof (buf));
 
-        /* we'll call write(fp, buf, 0) after EOF. It is used to check for
-         * errors.
-         */
-        if (got < 0 || fwrite(buf, 1, got, fp_out) != got) {
-            fprintf(stderr, "failed to cache file %s\n", rel_path);
-            fclose(fp_out);
-            file_close(fp_in);
-            remove(cache_path);
-            return;
+      // we'll call write(fp, buf, 0) after EOF. It is used to check for errors.
+      if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
+        {
+          remove (cache_path);
+          file_close (fp_in);
+          fclose (fp_out);
+          fprintf (stderr, "failed to cache file %s\n", rel_path);
+          return;
         }
-        wrote += got;
-        fprintf(stdout, "%ld MiB.\r", (wrote + total) / 1024 / 1024);
-    } while (got > 0);
+      wrote += got;
+      fprintf (stdout, "%ld MiB.\r", (wrote + total) / 1024 / 1024);
+    }
+  while (got > 0);
 
-    total += wrote;
-    fprintf(stdout, "cached %s, total %ld MiB.\n", cache_path,
-            total / 1024 / 1024);
+  total += wrote;
+  fprintf (stdout, "cached %s, total %ld MiB.\n", rel_path,
+           total / 1024 / 1024);
 
-    fclose(fp_out);
-    file_close(fp_in);
-    return;
+  file_close (fp_in);
+  fclose (fp_out);
 }
 
-void dump_dir(BLURAY *bd, const char *base_dir, const char *out_dir) {
-    BD_DIRENT ep;
-    BD_DIR_H *dp = (BD_DIR_H *)bd_open_dir(bd, base_dir);
-
-    if (dp) {
-        if (dir_read(dp, &ep) == 0) { // non-empty dir
-            char *base = malloc(strlen(base_dir) + 1 + 255 + 1);
-            char *out = malloc(strlen(out_dir) + 1 + 255 + 1);
-
-            mkdir(out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); // drwxrwxr-x
-            do {
-                char *name = ep.d_name;
-                if (*base_dir) {
-                    strcpy(base, base_dir);
-                    strcat(base, DIR_SEP);
-                    strcat(base, name);
-                } else {
-                    strcpy(base, name);
-                }
-                if (*out_dir) {
-                    strcpy(out, out_dir);
-                    strcat(out, DIR_SEP);
-                    strcat(out, name);
-                } else {
-                    strcpy(out, name);
-                }
-                if (strchr(name, '.')) {
-                    dump_file(bd, base, out);
-                } else {
-                    dump_dir(bd, base, out);
-                }
-            } while (dir_read(dp, &ep) == 0);
-            free(out);
-            free(base);
-        }
-        dir_close(dp);
-    } else {
-        fprintf(stderr, "failed to open %s\n", base_dir);
-    }
-    return;
+static size_t
+new_path_size (const char *path)
+{
+  return strlen (path) + strlen (DIR_SEP) + BD_NAME_MAX + 1;
 }
 
-int main(int argc, char *argv[]) {
-    BLURAY *bd;
-    char *disc_dir, *out_dir, *key;
+void
+dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir)
+{
+  BD_DIRENT ep;
+  BD_DIR_H *dp;
 
-    if (argc == 3) {
-        disc_dir = argv[1];
-        out_dir = argv[2];
-        key = NULL;
-    } else if (argc == 4) {
-        disc_dir = argv[1];
-        out_dir = argv[2];
-        key = argv[3];
-    } else {
-        fprintf(stderr, "Usage: %s <disc_path> <out_dir> [keyfile]\n", argv[0]);
-        return -1;
+  if (!(dp = (BD_DIR_H *) bd_open_dir (bd, base_dir)))
+    {
+      fprintf (stderr, "failed to open %s\n", base_dir);
+      return;
     }
 
-    /* open disc */
-    bd = bd_open(disc_dir, key);
-    if (!bd) {
-        fprintf(stderr, "failed to open %s\n", argv[1]);
-        return -1;
+  if (dir_read (dp, &ep) == 0)
+    { // non-empty dir
+      char *base = malloc (new_path_size (base_dir));
+      char *out = malloc (new_path_size (out_dir));
+
+      mkdir (out_dir, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH); // drwxrwxr-x
+      do
+        {
+          char *name = ep.d_name;
+          if (*base_dir)
+            strcat (strcat (strcpy (base, base_dir), DIR_SEP), name);
+          else
+            strcpy (base, name);
+
+          if (*out_dir)
+            strcat (strcat (strcpy (out, out_dir), DIR_SEP), name);
+          else
+            strcpy (out, name);
+
+          if (strchr (name, '.'))
+            {
+              if (strlen (name) > 2)
+                dump_file (bd, base, out);
+            }
+          else
+            {
+              dump_dir (bd, base, out);
+            }
+        }
+      while (dir_read (dp, &ep) == 0);
+      free (base);
+      free (out);
+    }
+  dir_close (dp);
+}
+
+int
+main (int argc, char *argv[])
+{
+  BLURAY *bd;
+  char *disc_path, *out_path, *key;
+
+  if (argc == 3)
+    {
+      disc_path = argv[1];
+      out_path = argv[2];
+      key = NULL;
+    }
+  else if (argc == 4)
+    {
+      disc_path = argv[1];
+      out_path = argv[2];
+      key = argv[3];
+    }
+  else
+    {
+      fprintf (stderr, "Usage: %s <disc_path> <out_path> [keyfile]\n", argv[0]);
+      return -1;
     }
 
-    /* dump */
-    dump_dir(bd, "", out_dir);
+  if (!(bd = bd_open (disc_path, key)))
+    {
+      fprintf (stderr, "failed to open %s\n", argv[1]);
+      return -1;
+    }
 
-    /* close disc */
-    bd_close(bd);
+  dump_dir (bd, "", out_path);
 
-    return 0;
+  bd_close (bd);
+
+  return 0;
 }
