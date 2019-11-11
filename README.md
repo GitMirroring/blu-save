@@ -1,3 +1,11 @@
+# Source
+
+Get the source with git with:
+```
+git clone https://git.savannah.nongnu.org/git/blu-save.git
+```
+or download the tarball from https://download.savannah.nongnu.org/releases/blu-save/
+
 # Building
 
 Get and build libbluray first

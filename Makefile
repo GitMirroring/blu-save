@@ -17,12 +17,13 @@
 # along with blu-save.  If not, see <https://www.gnu.org/licenses/>.
 
 CXX = gcc
-CXXFLAGS = -g -O2 -pedantic -Wall
+CXXFLAGS = -g -Os -pedantic -Wall
 LIBBR_DIR = libbluray
 LIBBR_H = -I ${LIBBR_DIR}/src -I ${LIBBR_DIR}/src/libbluray
 LIBBR_L = -lxml2 -lfontconfig -lfreetype -ldl -lpthread
 GTKLIB_H = `pkg-config --cflags gtk+-3.0`
 GTKLIB_L = `pkg-config --libs gtk+-3.0`
+VERSION = `git tag | tail -n1`
 
 blu-save : blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} ${LIBBR_H} -o $@ $^ ${LIBBR_L}
@@ -36,8 +37,12 @@ ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
 .PHONY : clean cli gui
 
 clean :
-	#-./make-lib.sh clean
-	-rm blu-save{,-gtk}
+	-./make-lib.sh clean
+	-rm blu-save*
 
 cli : blu-save
 gui : blu-save-gtk
+
+release : clean cli gui
+	strip blu-save blu-save-gtk
+	tar -czvf blu-save-${VERSION}.tar.gz ../blu-save/blu-save ../blu-save/blu-save-gtk ../blu-save/COPYING ../blu-save/README.md
