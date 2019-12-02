@@ -29,7 +29,7 @@ Needed changes haven't get released in libbluray [yet](https://code.videolan.org
 # License
 
 ```
-blu-save helps you to backup your bluray discs
+blu-save helps you to backup your Blu-ray discs
 Copyright 2019 Yunxiang Li
 
 This file is part of blu-save.

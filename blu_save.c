@@ -1,13 +1,15 @@
 /*
- * blu-save helps you to backup your bluray discs
+ * blu-save helps you to backup your Blu-ray discs
  * Copyright 2019 Yunxiang Li
  *
- * This program is free software: you can redistribute it and/or modify
+ * This file is part of blu-save.
+ *
+ * blu-save is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  *
- * This program is distributed in the hope that it will be useful,
+ * blu-save is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU Affero General Public License for more details.
@@ -16,31 +18,27 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "bluray.h"
-#include "file/file.h"
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
-#define BD_NAME_MAX 255
-#define BLOCK_SIZE 6144
-#define BUFF_SIZE BLOCK_SIZE * 60
-
-int64_t total = 0;
+#include "bluray.h"
+#include "file/file.h"
+#include "blu_save.h"
 
 void
-dump_file (BLURAY *bd, const char *rel_path, const char *cache_path)
+dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
+           void *error_sink, const bool *run)
 {
   BD_FILE_H *fp_in;
   FILE *fp_out;
-  uint8_t buf[BUFF_SIZE];
+  uint8_t buf[BLOCK_SIZE * SPEED];
 
   // open input file
   if (!(fp_in = bd_open_file_dec (bd, rel_path)))
     {
-      fprintf (stderr, "failed to open %s\n", rel_path);
+      show_error (error_sink, "failed to open %s\n", rel_path);
       return;
     }
 
@@ -48,12 +46,11 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path)
   if (!(fp_out = fopen (cache_path, "wb")))
     {
       file_close (fp_in);
-      fprintf (stderr, "failed to create cache file %s\n", cache_path);
+      show_error (error_sink, "failed to create cache file %s\n", cache_path);
       return;
     }
 
   // write to output file
-  size_t wrote = 0;
   size_t got;
   do
     {
@@ -65,17 +62,11 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path)
           remove (cache_path);
           file_close (fp_in);
           fclose (fp_out);
-          fprintf (stderr, "failed to cache file %s\n", rel_path);
+          show_error (error_sink, "failed to cache file %s\n", rel_path);
           return;
         }
-      wrote += got;
-      fprintf (stdout, "%ld MiB.\r", (wrote + total) / 1024 / 1024);
     }
-  while (got > 0);
-
-  total += wrote;
-  fprintf (stdout, "cached %s, total %ld MiB.\n", rel_path,
-           total / 1024 / 1024);
+  while (*run && got > 0);
 
   file_close (fp_in);
   fclose (fp_out);
@@ -88,14 +79,15 @@ new_path_size (const char *path)
 }
 
 void
-dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir)
+dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir,
+          void *error_sink, const bool *run)
 {
   BD_DIRENT ep;
   BD_DIR_H *dp;
 
   if (!(dp = (BD_DIR_H *) bd_open_dir (bd, base_dir)))
     {
-      fprintf (stderr, "failed to open %s\n", base_dir);
+      show_error (error_sink, "failed to open %s\n", base_dir);
       return;
     }
 
@@ -121,53 +113,32 @@ dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir)
           if (strchr (name, '.'))
             {
               if (strlen (name) > 2)
-                dump_file (bd, base, out);
+                dump_file (bd, base, out, error_sink, run);
             }
           else
             {
-              dump_dir (bd, base, out);
+              dump_dir (bd, base, out, error_sink, run);
             }
         }
-      while (dir_read (dp, &ep) == 0);
+      while (*run && dir_read (dp, &ep) == 0);
       free (base);
       free (out);
     }
   dir_close (dp);
 }
 
-int
-main (int argc, char *argv[])
+void
+blu_save_dump_bd (const char *disc_path, const char *out_path,
+                  const char *key_path, void *error_sink, const bool *run)
 {
   BLURAY *bd;
-  char *disc_path, *out_path, *key;
-
-  if (argc == 3)
+  if (!(bd = bd_open (disc_path, key_path)))
     {
-      disc_path = argv[1];
-      out_path = argv[2];
-      key = NULL;
+      show_error (error_sink, "failed to open %s\n", disc_path);
+      return;
     }
-  else if (argc == 4)
-    {
-      disc_path = argv[1];
-      out_path = argv[2];
-      key = argv[3];
-    }
-  else
-    {
-      fprintf (stderr, "Usage: %s <disc_path> <out_path> [keyfile]\n", argv[0]);
-      return -1;
-    }
-
-  if (!(bd = bd_open (disc_path, key)))
-    {
-      fprintf (stderr, "failed to open %s\n", argv[1]);
-      return -1;
-    }
-
-  dump_dir (bd, "", out_path);
-
+  if (!(out_path && *out_path))
+    out_path = DEFAULT_OUTDIR;
+  dump_dir (bd, "", out_path, error_sink, run);
   bd_close (bd);
-
-  return 0;
 }

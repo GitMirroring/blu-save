@@ -1,4 +1,4 @@
-# blu-save helps you to backup your bluray discs
+# blu-save helps you to backup your Blu-ray discs
 # Copyright 2019 Yunxiang Li
 #
 # This file is part of blu-save.
@@ -25,24 +25,25 @@ GTKLIB_H = `pkg-config --cflags gtk+-3.0`
 GTKLIB_L = `pkg-config --libs gtk+-3.0`
 VERSION = `git tag | tail -n1`
 
-blu-save : blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
-	${CXX} ${CXXFLAGS} ${LIBBR_H} -o $@ $^ ${LIBBR_L}
+blu-save : cli.c blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
+	${CXX} ${CXXFLAGS} ${LIBBR_H} ${LIBBR_L} $^ -o $@
 
-blu-save-gtk : blu_save_gtk.c ${LIBBR_DIR}/.libs/libbluray.a
+blu-save-gtk : gtk.c blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} -rdynamic ${LIBBR_H} ${GTKLIB_H} ${LIBBR_L} ${GTKLIB_L} $^ -o $@
 
 ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
 	./make-lib.sh
 
-.PHONY : clean cli gui
+.PHONY : clean cli gtk all
 
 clean :
-	-./make-lib.sh clean
+	#-./make-lib.sh clean
 	-rm blu-save*
 
 cli : blu-save
-gui : blu-save-gtk
+gtk : blu-save-gtk
+all : cli gtk
 
-release : clean cli gui
+release : clean all
 	strip blu-save blu-save-gtk
 	tar -czvf blu-save-${VERSION}.tar.gz ../blu-save/blu-save ../blu-save/blu-save-gtk ../blu-save/COPYING ../blu-save/README.md
