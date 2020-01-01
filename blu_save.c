@@ -33,7 +33,7 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
 {
   BD_FILE_H *fp_in;
   FILE *fp_out;
-  uint8_t buf[BLOCK_SIZE * SPEED];
+  uint8_t buf[BLOCK_SIZE];
 
   // open input file
   if (!(fp_in = bd_open_file_dec (bd, rel_path)))
@@ -46,24 +46,22 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
   if (!(fp_out = fopen (cache_path, "wb")))
     {
       file_close (fp_in);
-      show_error (error_sink, "failed to create cache file %s\n", cache_path);
+      show_error (error_sink, "failed to create %s\n", cache_path);
       return;
     }
 
   // write to output file
-  size_t got;
+  int64_t got;
   do
     {
       got = file_read (fp_in, buf, sizeof (buf));
 
-      // we'll call write(fp, buf, 0) after EOF. It is used to check for errors.
+      // we'll call fwrite after EOF. It is used to check for errors.
       if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
         {
           remove (cache_path);
-          file_close (fp_in);
-          fclose (fp_out);
-          show_error (error_sink, "failed to cache file %s\n", rel_path);
-          return;
+          show_error (error_sink, "failed to cache %s\n", rel_path);
+          break;
         }
     }
   while (*run && got > 0);

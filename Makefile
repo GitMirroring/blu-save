@@ -25,10 +25,10 @@ GTKLIB_H = `pkg-config --cflags gtk+-3.0`
 GTKLIB_L = `pkg-config --libs gtk+-3.0`
 VERSION = `git tag | tail -n1`
 
-blu-save : cli.c blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
+blu-save : cli.c blu_save.h blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} ${LIBBR_H} ${LIBBR_L} $^ -o $@
 
-blu-save-gtk : gtk.c blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
+blu-save-gtk : gtk.c blu_save.h blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} -rdynamic ${LIBBR_H} ${GTKLIB_H} ${LIBBR_L} ${GTKLIB_L} $^ -o $@
 
 ${LIBBR_DIR}/.libs/libbluray.a : ${LIBBR_DIR}/.git
@@ -44,6 +44,6 @@ cli : blu-save
 gtk : blu-save-gtk
 all : cli gtk
 
-release : clean all
+release : all
 	strip blu-save blu-save-gtk
 	tar -czvf blu-save-${VERSION}.tar.gz ../blu-save/blu-save ../blu-save/blu-save-gtk ../blu-save/COPYING ../blu-save/README.md
