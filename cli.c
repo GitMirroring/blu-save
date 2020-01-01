@@ -48,7 +48,7 @@ main (int argc, char *argv[])
       return -1;
     }
 
-  bool run = true;
+  const bool run = true;
   blu_save_dump_bd (disc_path, out_path, key_path, stderr, &run);
 
   return 0;

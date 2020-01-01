@@ -25,7 +25,6 @@
 
 #define BD_NAME_MAX 255
 #define BLOCK_SIZE 6144
-#define SPEED 60
 
 #define DEFAULT_OUTDIR "out"
 
