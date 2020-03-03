@@ -25,6 +25,8 @@
 
 #define BD_NAME_MAX 255
 #define BLOCK_SIZE 6144
+#define READ_MUL 1024
+#define BUF_SIZE BLOCK_SIZE *READ_MUL
 
 #define DEFAULT_OUTDIR "out"
 

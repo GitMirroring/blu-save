@@ -111,9 +111,9 @@ dump_bd (gpointer p)
 
   d->run = true;
   blu_save_dump_bd (d->disc_dir, d->out_dir, d->key_file, d->window, &d->run);
-  g_free (d->disc_dir);
-  g_free (d->out_dir);
   g_free (d->key_file);
+  g_free (d->out_dir);
+  g_free (d->disc_dir);
   d->run = false;
 
   return NULL;

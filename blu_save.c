@@ -33,7 +33,7 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
 {
   BD_FILE_H *fp_in;
   FILE *fp_out;
-  uint8_t buf[BLOCK_SIZE];
+  uint8_t buf[BUF_SIZE];
 
   // open input file
   if (!(fp_in = bd_open_file_dec (bd, rel_path)))
@@ -51,20 +51,35 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
     }
 
   // write to output file
-  int64_t got;
+  int64_t read, got;
   do
     {
-      got = file_read (fp_in, buf, sizeof (buf));
+      read = 0;
+      got = 0;
+      for (uint8_t *ptr = buf; ptr < buf + BUF_SIZE; ptr += BLOCK_SIZE)
+        {
+          read = file_read (fp_in, ptr, BLOCK_SIZE);
+          if (read > 0)
+            got += read;
+          else
+            break;
+        }
 
-      // we'll call fwrite after EOF. It is used to check for errors.
-      if (got < 0 || fwrite (buf, 1, got, fp_out) != got)
+      if (read < 0 || fwrite (buf, 1, got, fp_out) != got)
         {
           remove (cache_path);
           show_error (error_sink, "failed to cache %s\n", rel_path);
           break;
         }
     }
-  while (*run && got > 0);
+  while (*run && read > 0);
+
+  // we'll call fwrite after EOF. It is used to check for errors.
+  if (fwrite (buf, 1, 0, fp_out) != 0)
+    {
+      remove (cache_path);
+      show_error (error_sink, "failed to cache %s\n", rel_path);
+    }
 
   file_close (fp_in);
   fclose (fp_out);
@@ -119,8 +134,8 @@ dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir,
             }
         }
       while (*run && dir_read (dp, &ep) == 0);
-      free (base);
       free (out);
+      free (base);
     }
   dir_close (dp);
 }
