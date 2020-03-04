@@ -26,7 +26,7 @@ GTKLIB_L = `pkg-config --libs gtk+-3.0`
 VERSION = `git tag | tail -n1`
 
 blu-save : cli.c blu_save.h blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
-	${CXX} ${CXXFLAGS} ${LIBBR_H} ${LIBBR_L} $^ -o $@
+	${CXX} ${CXXFLAGS} ${LIBBR_H} ${LIBBR_L} $^ -o $@ -lpthread
 
 blu-save-gtk : gtk.c blu_save.h blu_save.c ${LIBBR_DIR}/.libs/libbluray.a
 	${CXX} ${CXXFLAGS} -rdynamic ${LIBBR_H} ${GTKLIB_H} ${LIBBR_L} ${GTKLIB_L} $^ -o $@

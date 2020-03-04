@@ -22,18 +22,79 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <pthread.h>
+#include <stdbool.h>
 
 #include "bluray.h"
 #include "file/file.h"
 #include "blu_save.h"
 
+typedef struct
+{
+  uint8_t *full_buf;
+  int64_t len;
+  uint8_t *empty_buf;
+  FILE *fp_out;
+  int write_error;
+
+  pthread_mutex_t *mutex;
+  pthread_cond_t *can_read;
+  pthread_cond_t *can_write;
+} queue_t;
+
+void *
+writer (void *arg)
+{
+  queue_t *q = arg;
+  FILE *fp_out = q->fp_out;
+  bool end = false;
+  while (!end && !(q->write_error))
+    {
+      pthread_mutex_lock (q->mutex);
+      if (q->full_buf == NULL)
+        {
+          pthread_cond_wait (q->can_write, q->mutex);
+        }
+      uint8_t *buf = q->full_buf;
+      int64_t len = q->len;
+      q->full_buf = NULL;
+      pthread_mutex_unlock (q->mutex);
+
+      int error = fwrite (buf, 1, len, fp_out) != len;
+      // we'll call fwrite after EOF. It is used to check for errors.
+      if (len < BUF_SIZE)
+        {
+          error += fwrite (buf, 1, 0, fp_out) != 0;
+          end = true;
+        }
+
+      if (error)
+        {
+          pthread_mutex_lock (q->mutex);
+          q->write_error = error;
+          pthread_mutex_unlock (q->mutex);
+        }
+      else if (!end)
+        {
+          pthread_mutex_lock (q->mutex);
+          if (q->empty_buf != NULL)
+            {
+              pthread_cond_wait (q->can_write, q->mutex);
+            }
+          q->empty_buf = buf;
+          pthread_cond_signal (q->can_read);
+          pthread_mutex_unlock (q->mutex);
+        }
+    }
+  return NULL;
+}
+
 void
 dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
-           void *error_sink, const bool *run)
+           void *error_sink, volatile const bool *stop, queue_t *q)
 {
   BD_FILE_H *fp_in;
   FILE *fp_out;
-  uint8_t buf[BUF_SIZE];
 
   // open input file
   if (!(fp_in = bd_open_file_dec (bd, rel_path)))
@@ -50,12 +111,47 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
       return;
     }
 
+  uint8_t *buf_a = malloc (BUF_SIZE);
+  uint8_t *buf_b = malloc (BUF_SIZE);
+  q->full_buf = buf_a;
+  q->empty_buf = buf_b;
+  q->fp_out = fp_out;
+
   // write to output file
-  int64_t read, got;
-  do
+  pthread_t writer_id;
+  int64_t read, got = 0;
+  for (uint8_t *ptr = q->full_buf; ptr < q->full_buf + BUF_SIZE;
+       ptr += BLOCK_SIZE)
     {
-      read = 0;
+      read = file_read (fp_in, ptr, BLOCK_SIZE);
+      if (read > 0)
+        got += read;
+      else
+        {
+          if (read < 0)
+            {
+              remove (cache_path);
+              show_error (error_sink, "failed to cache %s\n", rel_path);
+            }
+          break;
+        }
+    }
+  if (got > 0)
+    {
+      q->len = got;
+      pthread_create (&writer_id, NULL, writer, (void *) q);
+    }
+  while (got > 0 && read > 0)
+    {
       got = 0;
+      pthread_mutex_lock (q->mutex);
+      if (q->empty_buf == NULL)
+        {
+          pthread_cond_wait (q->can_read, q->mutex);
+        }
+      uint8_t *buf = q->empty_buf;
+      q->empty_buf = NULL;
+      pthread_mutex_unlock (q->mutex);
       for (uint8_t *ptr = buf; ptr < buf + BUF_SIZE; ptr += BLOCK_SIZE)
         {
           read = file_read (fp_in, ptr, BLOCK_SIZE);
@@ -64,25 +160,29 @@ dump_file (BLURAY *bd, const char *rel_path, const char *cache_path,
           else
             break;
         }
-
-      if (read < 0 || fwrite (buf, 1, got, fp_out) != got)
+      pthread_mutex_lock (q->mutex);
+      if (*stop || read < 0 || q->write_error)
         {
           remove (cache_path);
           show_error (error_sink, "failed to cache %s\n", rel_path);
+          pthread_mutex_unlock (q->mutex);
           break;
         }
+      if (q->full_buf != NULL)
+        {
+          pthread_cond_wait (q->can_read, q->mutex);
+        }
+      q->full_buf = buf;
+      q->len = got;
+      pthread_cond_signal (q->can_write);
+      pthread_mutex_unlock (q->mutex);
     }
-  while (*run && read > 0);
 
-  // we'll call fwrite after EOF. It is used to check for errors.
-  if (fwrite (buf, 1, 0, fp_out) != 0)
-    {
-      remove (cache_path);
-      show_error (error_sink, "failed to cache %s\n", rel_path);
-    }
-
-  file_close (fp_in);
+  pthread_join (writer_id, NULL);
+  free (buf_b);
+  free (buf_a);
   fclose (fp_out);
+  file_close (fp_in);
 }
 
 static size_t
@@ -93,7 +193,7 @@ new_path_size (const char *path)
 
 void
 dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir,
-          void *error_sink, const bool *run)
+          void *error_sink, volatile const bool *stop, queue_t *q)
 {
   BD_DIRENT ep;
   BD_DIR_H *dp;
@@ -126,14 +226,14 @@ dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir,
           if (strchr (name, '.'))
             {
               if (strlen (name) > 2)
-                dump_file (bd, base, out, error_sink, run);
+                dump_file (bd, base, out, error_sink, stop, q);
             }
           else
             {
-              dump_dir (bd, base, out, error_sink, run);
+              dump_dir (bd, base, out, error_sink, stop, q);
             }
         }
-      while (*run && dir_read (dp, &ep) == 0);
+      while (!(*stop) && dir_read (dp, &ep) == 0);
       free (out);
       free (base);
     }
@@ -142,7 +242,8 @@ dump_dir (BLURAY *bd, const char *base_dir, const char *out_dir,
 
 void
 blu_save_dump_bd (const char *disc_path, const char *out_path,
-                  const char *key_path, void *error_sink, const bool *run)
+                  const char *key_path, void *error_sink,
+                  volatile const bool *stop)
 {
   BLURAY *bd;
   if (!(bd = bd_open (disc_path, key_path)))
@@ -152,6 +253,24 @@ blu_save_dump_bd (const char *disc_path, const char *out_path,
     }
   if (!(out_path && *out_path))
     out_path = DEFAULT_OUTDIR;
-  dump_dir (bd, "", out_path, error_sink, run);
+
+  queue_t q;
+  q.len = 0;
+  q.write_error = 0;
+  q.mutex = malloc (sizeof (pthread_mutex_t));
+  q.can_read = malloc (sizeof (pthread_cond_t));
+  q.can_write = malloc (sizeof (pthread_cond_t));
+  pthread_mutex_init (q.mutex, NULL);
+  pthread_cond_init (q.can_read, NULL);
+  pthread_cond_init (q.can_write, NULL);
+
+  dump_dir (bd, "", out_path, error_sink, stop, &q);
+
+  pthread_cond_destroy (q.can_write);
+  pthread_cond_destroy (q.can_read);
+  pthread_mutex_destroy (q.mutex);
+  free (q.can_write);
+  free (q.can_read);
+  free (q.mutex);
   bd_close (bd);
 }

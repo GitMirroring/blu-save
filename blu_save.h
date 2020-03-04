@@ -51,6 +51,7 @@ show_error (void *error_sink, const char *fmt, const char *arg);
  */
 void
 blu_save_dump_bd (const char *disc_path, const char *out_path,
-                  const char *key_path, void *error_sink, const bool *run);
+                  const char *key_path, void *error_sink,
+                  volatile const bool *stop);
 
 #endif

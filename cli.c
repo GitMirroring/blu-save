@@ -48,8 +48,8 @@ main (int argc, char *argv[])
       return -1;
     }
 
-  const bool run = true;
-  blu_save_dump_bd (disc_path, out_path, key_path, stderr, &run);
+  volatile const bool stop = false;
+  blu_save_dump_bd (disc_path, out_path, key_path, stderr, &stop);
 
   return 0;
 }
