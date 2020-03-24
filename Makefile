@@ -44,4 +44,5 @@ all : cli gtk
 
 release : all
 	strip blu-save blu-save-gtk
-	tar -czvf blu-save-${VERSION}.tar.gz ../blu-save/blu-save ../blu-save/blu-save-gtk ../blu-save/COPYING ../blu-save/README.md
+	tar -czvf blu-save-${VERSION}.tar.gz ../blu-save/{blu-save{,-gtk},COPYING,README.md}
+	tar -czvf blu-save-${VERSION}-src.tar.gz --exclude='../blu-save/blu-save*' ../blu-save/*
