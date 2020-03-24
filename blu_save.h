@@ -29,6 +29,7 @@
 #define BUF_SIZE BLOCK_SIZE *READ_MUL
 
 #define DEFAULT_OUTDIR "out"
+#define DIR_SEP "/"
 
 /**
  *  Print error message with appropriate means, user must implement

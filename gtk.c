@@ -21,8 +21,6 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
-#include "bluray.h"
-#include "file/file.h"
 #include "blu_save.h"
 
 typedef struct

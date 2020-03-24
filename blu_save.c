@@ -24,9 +24,9 @@
 #include <sys/stat.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <libbluray/bluray.h>
+#include <libbluray/filesystem.h>
 
-#include "bluray.h"
-#include "file/file.h"
 #include "blu_save.h"
 
 typedef struct
@@ -41,6 +41,30 @@ typedef struct
   pthread_cond_t *can_read;
   pthread_cond_t *can_write;
 } queue_t;
+
+void
+file_close (BD_FILE_H *file)
+{
+  file->close (file);
+}
+
+int64_t
+file_read (BD_FILE_H *file, uint8_t *buf, int64_t size)
+{
+  return file->read (file, buf, size);
+}
+
+void
+dir_close (BD_DIR_H *dir)
+{
+  dir->close (dir);
+}
+
+int
+dir_read (BD_DIR_H *dir, BD_DIRENT *entry)
+{
+  return dir->read (dir, entry);
+}
 
 void *
 writer (void *arg)
